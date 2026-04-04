@@ -61,6 +61,9 @@ translations = {
     'sticker_created': {'fr': '✨ Sticker **{name}** créé avec succès !', 'en': '✨ Sticker **{name}** created successfully!'},
     'no_streak': {'fr': 'Tu n\'as pas encore de série. Parle un peu pour commencer ! ✨', 'en': 'You don\'t have a streak yet. Start chatting! ✨'},
     'streak_info': {'fr': '🔥 Ta série actuelle : **{curr} jours** !\n🏆 Ton record : {best} jours.', 'en': '🔥 Your current streak: **{curr} days**!\n🏆 Your record: {best} days.'},
+    'streak_first': {'fr': '✨ {user}, ta toute première série commence aujourd\'hui ! Bonne chance !', 'en': '✨ {user}, your very first streak starts today! Good luck!'},
+    'streak_continue': {'fr': '🔥 Bravo {user} ! Ta série passe à **{days} jours** !', 'en': '🔥 Congrats {user}! Your streak is now **{days} days**!'},
+    'streak_broken': {'fr': '💔 Oh non {user}... Ta série de **{days} jours** s\'est arrêtée. On repart à zéro !', 'en': '💔 Oh no {user}... Your streak of **{days} days** is broken. Starting over!'},
 }
 
 def get_message(key, guild_id, **kwargs):
@@ -89,7 +92,7 @@ async def on_message(message):
         cursor.execute("INSERT INTO users (user_id, streak, last_date, best_streak) VALUES (?, ?, ?, ?)",
                        (user_id, 1, str(today), 1))
         # Optionnel : petit message de bienvenue pour la première streak
-        await message.channel.send(f"✨ {message.author.mention}, ta toute première série commence aujourd'hui ! Bonne chance !")
+        await message.channel.send(get_message('streak_first', message.guild.id, user=message.author.mention))
     else:
         current_streak, last_date_str, best_streak = data
         
@@ -102,12 +105,12 @@ async def on_message(message):
                            (new_streak, str(today), new_best, user_id))
             
             # Annonce du renouvellement
-            await message.channel.send(f"🔥 Bravo {message.author.mention} ! Ta série passe à **{new_streak} jours** !")
+            await message.channel.send(get_message('streak_continue', message.guild.id, user=message.author.mention, days=new_streak))
         else:
             # Streak brisée
             cursor.execute("UPDATE users SET streak = 1, last_date = ? WHERE user_id = ?",
                            (str(today), user_id))
-            await message.channel.send(f"💔 Oh non {message.author.mention}... Ta série de **{current_streak} jours** s'est arrêtée. On repart à zéro !")
+            await message.channel.send(get_message('streak_broken', message.guild.id, user=message.author.mention, days=current_streak))
 
     db.commit()
     await bot.process_commands(message)
