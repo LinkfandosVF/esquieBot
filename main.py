@@ -68,9 +68,14 @@ async def on_message(message):
 async def on_ready():
     print(f'✅ Connecté : {bot.user.name}')
     try:
+        # Synchroniser globalement (tous les serveurs)
+        synced_global = await bot.tree.sync()
+        print(f"🌍 {len(synced_global)} commandes globales synchronisées !")
+        
+        # Synchroniser aussi pour le serveur spécifique (pour les changements immédiats)
         bot.tree.copy_global_to(guild=MY_GUILD)
-        synced = await bot.tree.sync(guild=MY_GUILD)
-        print(f"🔗 {len(synced)} slash commandes synchronisées !")
+        synced_guild = await bot.tree.sync(guild=MY_GUILD)
+        print(f"🔗 {len(synced_guild)} commandes pour le serveur synchronisées !")
     except Exception as e:
         print(f"Erreur synchro : {e}")
 
@@ -175,6 +180,273 @@ async def streak(interaction: discord.Interaction):
         await interaction.response.send_message(f"🔥 Ta série actuelle : **{curr} jours** !\n🏆 Ton record : {best} jours.")
     else:
         await interaction.response.send_message("Tu n'as pas encore de série. Parle un peu pour commencer ! ✨")
+
+
+# --- GESTION DES EMOJIS ET STICKERS ---
+
+@bot.tree.command(name="addemoji", description="Ajouter un emoji personnalisé à partir d'une image")
+@app_commands.describe(
+    nom="Le nom de l'emoji",
+    image="L'image ou l'URL pour créer l'emoji"
+)
+async def addemoji(interaction: discord.Interaction, nom: str, image: str = None):
+    # Vérifier les permissions
+    if not interaction.user.guild_permissions.manage_guild:
+        await interaction.response.send_message("❌ Tu n'as pas la permission pour gérer les emojis.", ephemeral=True)
+        return
+    
+    await interaction.response.defer(ephemeral=True)
+    
+    image_data = None
+    
+    # Essayer de récupérer l'image depuis une URL
+    if image:
+        try:
+            import aiohttp
+            async with aiohttp.ClientSession() as session:
+                async with session.get(image) as resp:
+                    if resp.status == 200:
+                        image_data = await resp.read()
+                    else:
+                        await interaction.followup.send("❌ Impossible de télécharger l'image depuis cette URL.", ephemeral=True)
+                        return
+        except Exception as e:
+            await interaction.followup.send(f"❌ Erreur lors du téléchargement : {e}", ephemeral=True)
+            return
+    
+    if not image_data:
+        await interaction.followup.send("❌ Aucune image fournie. Ajoute une URL.", ephemeral=True)
+        return
+    
+    # Vérifier le format d'image (PNG ou JPG)
+    if not (image_data[:8] == b'\x89PNG\r\n\x1a\n' or image_data[:3] == b'\xff\xd8\xff'):
+        await interaction.followup.send("❌ Format d'image invalide. Utilise PNG ou JPG.", ephemeral=True)
+        return
+    
+    # Créer l'emoji
+    try:
+        emoji = await interaction.guild.create_custom_emoji(name=nom, image=image_data)
+        await interaction.followup.send(f"✨ Emoji {emoji} créé avec succès !", ephemeral=True)
+    except ValueError as e:
+        await interaction.followup.send(f"❌ Erreur image : {str(e)}", ephemeral=True)
+    except discord.errors.InvalidArgument:
+        await interaction.followup.send("❌ Erreur : le nom de l'emoji doit être entre 2 et 32 caractères.", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.followup.send("❌ Je n'ai pas la permission pour créer des emojis.", ephemeral=True)
+    except Exception as e:
+        await interaction.followup.send(f"❌ Erreur : {e}", ephemeral=True)
+
+
+@bot.tree.command(name="renameemoji", description="Renommer un emoji personnalisé")
+@app_commands.describe(
+    emoji="L'emoji à renommer",
+    nouveau_nom="Le nouveau nom"
+)
+async def renameemoji(interaction: discord.Interaction, emoji: str, nouveau_nom: str):
+    # Vérifier les permissions
+    if not interaction.user.guild_permissions.manage_guild:
+        await interaction.response.send_message("❌ Tu n'as pas la permission pour gérer les emojis.", ephemeral=True)
+        return
+    
+    await interaction.response.defer(ephemeral=True)
+    
+    # Parser l'emoji
+    try:
+        emoji_obj = await commands.EmojiConverter().convert(interaction, emoji)
+    except commands.BadArgument:
+        await interaction.followup.send("❌ Cet emoji n'existe pas ou n'est pas valide.", ephemeral=True)
+        return
+    
+    # Vérifier que l'emoji appartient au serveur
+    if emoji_obj.guild.id != interaction.guild.id:
+        await interaction.followup.send("❌ Cet emoji n'appartient pas à ce serveur.", ephemeral=True)
+        return
+    
+    # Renommer
+    try:
+        await emoji_obj.edit(name=nouveau_nom)
+        await interaction.followup.send(f"✨ L'emoji a été renommé en **{nouveau_nom}** !", ephemeral=True)
+    except discord.InvalidArgument:
+        await interaction.followup.send("❌ Le nouveau nom doit être entre 2 et 32 caractères.", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.followup.send("❌ Je n'ai pas la permission pour modifier cet emoji.", ephemeral=True)
+    except Exception as e:
+        await interaction.followup.send(f"❌ Erreur : {e}", ephemeral=True)
+
+
+@bot.tree.command(name="deleteemoji", description="Supprimer un emoji personnalisé")
+@app_commands.describe(emoji="L'emoji à supprimer")
+async def deleteemoji(interaction: discord.Interaction, emoji: str):
+    # Vérifier les permissions
+    if not interaction.user.guild_permissions.manage_guild:
+        await interaction.response.send_message("❌ Tu n'as pas la permission pour gérer les emojis.", ephemeral=True)
+        return
+    
+    await interaction.response.defer(ephemeral=True)
+    
+    # Parser l'emoji
+    try:
+        emoji_obj = await commands.EmojiConverter().convert(interaction, emoji)
+    except commands.BadArgument:
+        await interaction.followup.send("❌ Cet emoji n'existe pas ou n'est pas valide.", ephemeral=True)
+        return
+    
+    # Vérifier que l'emoji appartient au serveur
+    if emoji_obj.guild.id != interaction.guild.id:
+        await interaction.followup.send("❌ Cet emoji n'appartient pas à ce serveur.", ephemeral=True)
+        return
+    
+    # Supprimer
+    try:
+        emoji_name = emoji_obj.name
+        await emoji_obj.delete()
+        await interaction.followup.send(f"✨ L'emoji **{emoji_name}** a été supprimé.", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.followup.send("❌ Je n'ai pas la permission pour supprimer cet emoji.", ephemeral=True)
+    except Exception as e:
+        await interaction.followup.send(f"❌ Erreur : {e}", ephemeral=True)
+
+
+@bot.tree.command(name="addsticker", description="Ajouter un sticker personnalisé au serveur")
+@app_commands.describe(
+    nom="Le nom du sticker",
+    emoji_tag="L'emoji associé au sticker",
+    image="L'URL pour créer le sticker"
+)
+async def addsticker(interaction: discord.Interaction, nom: str, emoji_tag: str, image: str):
+    # Vérifier les permissions
+    if not interaction.user.guild_permissions.manage_guild:
+        await interaction.response.send_message("❌ Tu n'as pas la permission pour gérer les stickers.", ephemeral=True)
+        return
+    
+    await interaction.response.defer(ephemeral=True)
+    
+    image_data = None
+    
+    # Récupérer l'image depuis l'URL
+    try:
+        import aiohttp
+        async with aiohttp.ClientSession() as session:
+            async with session.get(image) as resp:
+                if resp.status == 200:
+                    image_data = await resp.read()
+                else:
+                    await interaction.followup.send("❌ Impossible de télécharger l'image depuis cette URL.", ephemeral=True)
+                    return
+    except Exception as e:
+        await interaction.followup.send(f"❌ Erreur lors du téléchargement : {e}", ephemeral=True)
+        return
+    
+    if not image_data:
+        await interaction.followup.send("❌ Aucune image valide trouvée.", ephemeral=True)
+        return
+    
+    # Vérifier le format d'image (PNG ou JPG)
+    if not (image_data[:8] == b'\x89PNG\r\n\x1a\n' or image_data[:3] == b'\xff\xd8\xff'):
+        await interaction.followup.send("❌ Format d'image invalide. Utilise PNG ou JPG.", ephemeral=True)
+        return
+    
+    # Créer le sticker
+    try:
+        sticker = await interaction.guild.create_sticker(
+            name=nom,
+            description="Sticker personnalisé",
+            emoji=emoji_tag,
+            file=discord.File(fp=__import__('io').BytesIO(image_data), filename="sticker.png")
+        )
+        await interaction.followup.send(f"✨ Sticker **{nom}** créé avec succès !", ephemeral=True)
+    except ValueError as e:
+        await interaction.followup.send(f"❌ Erreur image : {str(e)}", ephemeral=True)
+    except discord.errors.InvalidArgument as e:
+        await interaction.followup.send(f"❌ Erreur : {e}", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.followup.send("❌ Je n'ai pas la permission pour créer des stickers.", ephemeral=True)
+    except Exception as e:
+        await interaction.followup.send(f"❌ Erreur : {e}", ephemeral=True)
+
+
+@bot.tree.command(name="deletesticker", description="Supprimer un sticker personnalisé")
+@app_commands.describe(nom_sticker="Le nom du sticker à supprimer")
+async def deletesticker(interaction: discord.Interaction, nom_sticker: str):
+    # Vérifier les permissions
+    if not interaction.user.guild_permissions.manage_guild:
+        await interaction.response.send_message("❌ Tu n'as pas la permission pour gérer les stickers.", ephemeral=True)
+        return
+    
+    await interaction.response.defer(ephemeral=True)
+    
+    # Trouver le sticker
+    sticker_to_delete = None
+    for sticker in await interaction.guild.stickers():
+        if sticker.name.lower() == nom_sticker.lower():
+            sticker_to_delete = sticker
+            break
+    
+    if not sticker_to_delete:
+        await interaction.followup.send(f"❌ Aucun sticker nommé **{nom_sticker}** trouvé.", ephemeral=True)
+        return
+    
+    # Supprimer le sticker
+    try:
+        await sticker_to_delete.delete()
+        await interaction.followup.send(f"✨ Le sticker **{nom_sticker}** a été supprimé.", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.followup.send("❌ Je n'ai pas la permission pour supprimer ce sticker.", ephemeral=True)
+    except Exception as e:
+        await interaction.followup.send(f"❌ Erreur : {e}", ephemeral=True)
+
+
+# --- CONTEXT MENUS ---
+
+@bot.tree.context_menu(name="Créer emoji")
+async def create_emoji_context(interaction: discord.Interaction, message: discord.Message):
+    # Vérifier les permissions
+    if not interaction.user.guild_permissions.manage_guild:
+        await interaction.response.send_message("❌ Tu n'as pas la permission pour gérer les emojis.", ephemeral=True)
+        return
+    
+    # Vérifier qu'il y a des attachments
+    if not message.attachments:
+        await interaction.response.send_message("❌ Ce message n'a pas d'image attachée.", ephemeral=True)
+        return
+    
+    # Récupérer la première image
+    attachment = message.attachments[0]
+    
+    # Vérifier que c'est une image
+    if not attachment.content_type or not attachment.content_type.startswith('image/'):
+        await interaction.response.send_message("❌ L'attachement n'est pas une image.", ephemeral=True)
+        return
+    
+    # Modal pour demander le nom
+    class EmojiNameModal(discord.ui.Modal, title="Nom de l'emoji"):
+        emoji_name = discord.ui.TextInput(label="Nom", placeholder="Entre 2 et 32 caractères", max_length=32, min_length=2)
+        
+        async def on_submit(self, modal_interaction: discord.Interaction):
+            await modal_interaction.response.defer(ephemeral=True)
+            
+            nom = self.emoji_name.value
+            image_data = await attachment.read()
+            
+            # Vérifier le format
+            if not (image_data[:8] == b'\x89PNG\r\n\x1a\n' or image_data[:3] == b'\xff\xd8\xff'):
+                await modal_interaction.followup.send("❌ Format d'image invalide. Utilise PNG ou JPG.", ephemeral=True)
+                return
+            
+            # Créer l'emoji
+            try:
+                emoji = await interaction.guild.create_custom_emoji(name=nom, image=image_data)
+                await modal_interaction.followup.send(f"✨ Emoji {emoji} créé avec succès !", ephemeral=True)
+            except ValueError as e:
+                await modal_interaction.followup.send(f"❌ Erreur image : {str(e)}", ephemeral=True)
+            except discord.errors.InvalidArgument:
+                await modal_interaction.followup.send("❌ Le nom doit être entre 2 et 32 caractères.", ephemeral=True)
+            except discord.Forbidden:
+                await modal_interaction.followup.send("❌ Je n'ai pas la permission pour créer des emojis.", ephemeral=True)
+            except Exception as e:
+                await modal_interaction.followup.send(f"❌ Erreur : {e}", ephemeral=True)
+    
+    await interaction.response.send_modal(EmojiNameModal())
 
 
 bot.run(token)
