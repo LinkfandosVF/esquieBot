@@ -119,6 +119,28 @@ async def on_message(message):
 async def on_ready():
     print(f'✅ Connecté : {bot.user.name}')
     try:
+        # Nettoyer les anciennes commandes
+        import aiohttp
+        headers = {"Authorization": f"Bot {token}"}
+        
+        # Supprimer les commandes de serveur obsolètes
+        async with aiohttp.ClientSession() as session:
+            # Récupérer les commandes actuelles du serveur
+            url = f"https://discord.com/api/v10/applications/{bot.application_id}/guilds/{MY_GUILD.id}/commands"
+            async with session.get(url, headers=headers) as resp:
+                if resp.status == 200:
+                    old_commands = await resp.json()
+                    # Obtenir les noms des commandes actuelles du bot
+                    current_command_names = {cmd.name for cmd in bot.tree.get_commands()}
+                    
+                    # Supprimer les commandes qui n'existent plus
+                    for cmd in old_commands:
+                        if cmd['name'] not in current_command_names:
+                            delete_url = f"https://discord.com/api/v10/applications/{bot.application_id}/guilds/{MY_GUILD.id}/commands/{cmd['id']}"
+                            async with session.delete(delete_url, headers=headers) as del_resp:
+                                if del_resp.status == 204:
+                                    print(f"🗑️ Commande obsolète supprimée : {cmd['name']}")
+        
         # Synchroniser globalement (tous les serveurs)
         synced_global = await bot.tree.sync()
         print(f"🌍 {len(synced_global)} commandes globales synchronisées !")
