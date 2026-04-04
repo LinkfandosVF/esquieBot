@@ -6,6 +6,7 @@ from discord import app_commands
 import time
 from datetime import date, timedelta
 import sqlite3
+import asyncio
 
 # Connexion et création de la table
 db = sqlite3.connect('data.db')
@@ -18,11 +19,58 @@ cursor.execute('''
         best_streak INTEGER DEFAULT 0
     )
 ''')
+cursor.execute('''
+    CREATE TABLE IF NOT EXISTS guild_settings (
+        guild_id INTEGER PRIMARY KEY,
+        language TEXT DEFAULT 'fr'
+    )
+''')
 db.commit()
 
 
 intents = discord.Intents.all()
 bot = commands.Bot(command_prefix="!", intents=intents)
+
+# --- TRADUCTIONS ---
+translations = {
+    'ping': {'fr': 'Pong! 🏓', 'en': 'Pong! 🏓'},
+    'rick': {'fr': 'Miam.\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ', 'en': 'Yum.\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ'},
+    'announcement': {'fr': 'TWITTER.COM ANNOUNCEMENT???.\nhttps://youtu.be/fueRUi5AWWQ', 'en': 'TWITTER.COM ANNOUNCEMENT???.\nhttps://youtu.be/fueRUi5AWWQ'},
+    'calinsophie': {'fr': 'Gros câlin pour <@598434779804860419>! 💕', 'en': 'Big hug for <@598434779804860419>! 💕'},
+    'calingustave': {'fr': 'Gros câlin pour <@1197278593865220108>! 🧸', 'en': 'Big hug for <@1197278593865220108>! 🧸'},
+    'hug_none': {'fr': '💝 {user} a besoin d\'un câlin... Je t\'en fais un énorme ! *calin*', 'en': '💝 {user} needs a hug... Here\'s a huge one! *hug*'},
+    'hug_bot': {'fr': 'Oh... Merci {user} ! *gros calin*', 'en': 'Oh... Thank you {user}! *big hug*'},
+    'hug_user': {'fr': '🤗 {user} fait un gros câlin à {target}!', 'en': '🤗 {user} gives a big hug to {target}!'},
+    'boop_none': {'fr': '✨ {user} P\'tit boop sur ton p\'tit snout! *boop*', 'en': '✨ {user} Little boop on your snout! *boop*'},
+    'boop_bot': {'fr': '💕 Oh! Boop pour toi aussi, {user} ! *boop*', 'en': '💕 Oh! Boop for you too, {user}! *boop*'},
+    'boop_user': {'fr': '⭐︎ {user} fait un boop à {target}!', 'en': '⭐︎ {user} boops {target}!'},
+    'sophie_me_success': {'fr': 'Rôle Sophie attribué ! ✨', 'en': 'Sophie role assigned! ✨'},
+    'sophie_me_error': {'fr': 'Erreur : Mon rôle est trop bas dans la liste !', 'en': 'Error: My role is too low in the list!'},
+    'sophie_me_notfound': {'fr': 'Le rôle \'Sophie\' n\'existe pas.', 'en': 'The \'Sophie\' role doesn\'t exist.'},
+    'sophie_me_noperms': {'fr': 'Désolé, tu n\'es pas l\'élu(e). ⛔', 'en': 'Sorry, you\'re not the chosen one. ⛔'},
+    'no_permission': {'fr': '❌ Tu n\'as pas la permission.', 'en': '❌ You don\'t have permission.'},
+    'no_permission_manage_guild': {'fr': '❌ Tu n\'as pas la permission pour gérer le serveur.', 'en': '❌ You don\'t have permission to manage the server.'},
+    'language_invalid': {'fr': '❌ Langue invalide. Utilise \'fr\' ou \'en\'.', 'en': '❌ Invalid language. Use \'fr\' or \'en\'.'},
+    'language_fr': {'fr': '🇫🇷 Langue changée en français !', 'en': '🇫🇷 Language changed to French!'},
+    'language_en': {'fr': '🇬🇧 Language changed to English!', 'en': '🇬🇧 Language changed to English!'},
+    'no_emoji_perms': {'fr': '❌ Tu n\'as pas la permission pour gérer les emojis.', 'en': '❌ You don\'t have permission to manage emojis.'},
+    'no_image': {'fr': '❌ Ce message n\'a pas d\'image attachée.', 'en': '❌ This message doesn\'t have an image attached.'},
+    'not_image': {'fr': '❌ L\'attachement n\'est pas une image.', 'en': '❌ The attachment is not an image.'},
+    'emoji_created': {'fr': '✨ Emoji {emoji} créé avec succès !', 'en': '✨ Emoji {emoji} created successfully!'},
+    'no_sticker_perms': {'fr': '❌ Tu n\'as pas la permission pour gérer les stickers.', 'en': '❌ You don\'t have permission to manage stickers.'},
+    'sticker_created': {'fr': '✨ Sticker **{name}** créé avec succès !', 'en': '✨ Sticker **{name}** created successfully!'},
+    'no_streak': {'fr': 'Tu n\'as pas encore de série. Parle un peu pour commencer ! ✨', 'en': 'You don\'t have a streak yet. Start chatting! ✨'},
+    'streak_info': {'fr': '🔥 Ta série actuelle : **{curr} jours** !\n🏆 Ton record : {best} jours.', 'en': '🔥 Your current streak: **{curr} days**!\n🏆 Your record: {best} days.'},
+}
+
+def get_message(key, guild_id, **kwargs):
+    """Récupère un message traduit pour un serveur"""
+    lang = get_server_language(guild_id)
+    message = translations.get(key, {}).get(lang, translations.get(key, {}).get('fr', ''))
+    # Remplacer les placeholders
+    for k, v in kwargs.items():
+        message = message.replace('{' + k + '}', str(v))
+    return message
 
 # ID de ton serveur pour la synchro instantanée
 MY_GUILD = discord.Object(id=1443022655359029374)
@@ -89,43 +137,43 @@ async def on_member_join(member):
 
 @bot.tree.command(name="ping", description="Répond par Pong!")
 async def ping(interaction: discord.Interaction):
-    await interaction.response.send_message("Pong! 🏓")
+    await interaction.response.send_message(get_message('ping', interaction.guild.id))
 
 @bot.tree.command(name="rick", description="Miam.")
 async def rick(interaction: discord.Interaction):
-    await interaction.response.send_message("Miam.\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    await interaction.response.send_message(get_message('rick', interaction.guild.id))
 
 @bot.tree.command(name="announcement", description="TWITTER.COM ANNOUNCEMENT???")
 async def announcement(interaction: discord.Interaction):
-    await interaction.response.send_message("TWITTER.COM ANNOUNCEMENT???.\nhttps://youtu.be/fueRUi5AWWQ")
+    await interaction.response.send_message(get_message('announcement', interaction.guild.id))
 
 @bot.tree.command(name="calinsophie", description="Un gros câlin pour Sophie")
 async def calinsophie(interaction: discord.Interaction):
-    await interaction.response.send_message("Gros câlin pour <@598434779804860419>! 💕")
+    await interaction.response.send_message(get_message('calinsophie', interaction.guild.id))
 
 @bot.tree.command(name="calingustave", description="Un gros câlin pour Gustave")
 async def calingustave(interaction: discord.Interaction):
-    await interaction.response.send_message("Gros câlin pour <@1197278593865220108>! 🧸")
+    await interaction.response.send_message(get_message('calingustave', interaction.guild.id))
 
-@bot.tree.command(name="calin", description="Faire un câlin à quelqu'un")
+@bot.tree.command(name="hug", description="Faire un câlin à quelqu'un")
 @app_commands.describe(membre="La personne à qui faire un câlin")
-async def calin(interaction: discord.Interaction, membre: discord.Member = None):
+async def hug(interaction: discord.Interaction, membre: discord.Member = None):
     if membre is None:
-        await interaction.response.send_message(f"💝 {interaction.user.mention} a besoin d'un câlin... Je t'en fais un énorme ! *calin*")
+        await interaction.response.send_message(get_message('hug_none', interaction.guild.id, user=interaction.user.mention))
     elif membre == bot.user:
-        await interaction.response.send_message(f"Oh... Merci {interaction.user.mention} ! *gros calin*")
+        await interaction.response.send_message(get_message('hug_bot', interaction.guild.id, user=interaction.user.mention))
     else:
-        await interaction.response.send_message(f"🤗 {interaction.user.mention} fait un gros câlin à {membre.mention} !")
+        await interaction.response.send_message(get_message('hug_user', interaction.guild.id, user=interaction.user.mention, target=membre.mention))
 
 @bot.tree.command(name="boop", description="Faire un boop !")
 @app_commands.describe(membre="La personne à booper")
 async def boop(interaction: discord.Interaction, membre: discord.Member = None):
     if membre is None:
-        await interaction.response.send_message(f"✨ {interaction.user.mention} P'tit boop sur ton p'tit snout! *boop*")
+        await interaction.response.send_message(get_message('boop_none', interaction.guild.id, user=interaction.user.mention))
     elif membre == bot.user:
-        await interaction.response.send_message(f"💕 Oh! Boop pour toi aussi, {interaction.user.mention} ! *boop*")
+        await interaction.response.send_message(get_message('boop_bot', interaction.guild.id, user=interaction.user.mention))
     else:
-        await interaction.response.send_message(f"⭐︎ {interaction.user.mention} fait un boop à {membre.mention}!")
+        await interaction.response.send_message(get_message('boop_user', interaction.guild.id, user=interaction.user.mention, target=membre.mention))
 
 @bot.tree.command(name="sophie_me", description="Donne le rôle Sophie (Réservé et non fonctionel, pour les modos uniquement)")
 async def sophie_me(interaction: discord.Interaction):
@@ -134,20 +182,71 @@ async def sophie_me(interaction: discord.Interaction):
         if role:
             try:
                 await interaction.user.add_roles(role)
-                await interaction.response.send_message("Rôle Sophie attribué ! ✨", ephemeral=True)
+                await interaction.response.send_message(get_message('sophie_me_success', interaction.guild.id), ephemeral=True)
             except discord.Forbidden:
-                await interaction.response.send_message("Erreur : Mon rôle est trop bas dans la liste !", ephemeral=True)
+                await interaction.response.send_message(get_message('sophie_me_error', interaction.guild.id), ephemeral=True)
         else:
-            await interaction.response.send_message("Le rôle 'Sophie' n'existe pas.", ephemeral=True)
+            await interaction.response.send_message(get_message('sophie_me_notfound', interaction.guild.id), ephemeral=True)
     else:
-        await interaction.response.send_message("Désolé, tu n'es pas l'élu(e). ⛔", ephemeral=True)
+        await interaction.response.send_message(get_message('sophie_me_noperms', interaction.guild.id), ephemeral=True)
 
 @bot.tree.command(name="cmds", description="Liste des commandes")
 async def cmds(interaction: discord.Interaction):
-    await interaction.response.send_message("Voici les commandes : `ping, rick, announcement, calinsophie, calingustave, calin, boop, sophie_me`")
+    await interaction.response.send_message("Voici les commandes : `ping, rick, announcement, calinsophie, calingustave, hug, boop, sophie_me, itstartswith, clairobscur, streak, addemoji, renameemoji, deleteemoji, addsticker, deletesticker, setlanguage`")
 
 
-import asyncio # N'oublie pas d'importer ça en haut de ton fichier !
+# --- UTILITAIRES ---
+
+def get_server_language(guild_id):
+    cursor.execute("SELECT language FROM guild_settings WHERE guild_id = ?", (guild_id,))
+    result = cursor.fetchone()
+    return result[0] if result else 'fr'
+
+def set_server_language(guild_id, language):
+    # Vérifier si le serveur existe déjà
+    cursor.execute("SELECT guild_id FROM guild_settings WHERE guild_id = ?", (guild_id,))
+    exists = cursor.fetchone()
+    
+    if exists:
+        cursor.execute("UPDATE guild_settings SET language = ? WHERE guild_id = ?", (language, guild_id))
+    else:
+        cursor.execute("INSERT INTO guild_settings (guild_id, language) VALUES (?, ?)", (guild_id, language))
+    
+    db.commit()
+
+
+@bot.tree.command(name="setlanguage", description="Changer la langue du bot")
+@app_commands.describe(langue="fr pour français, en pour anglais")
+async def setlanguage(interaction: discord.Interaction, langue: str):
+    if not interaction.user.guild_permissions.manage_guild:
+        await interaction.response.send_message(get_message('no_permission_manage_guild', interaction.guild.id), ephemeral=True)
+        return
+    
+    if langue.lower() not in ['fr', 'en']:
+        await interaction.response.send_message(get_message('language_invalid', interaction.guild.id), ephemeral=True)
+        return
+    
+    set_server_language(interaction.guild.id, langue.lower())
+    
+    if langue.lower() == 'fr':
+        await interaction.response.send_message(get_message('language_fr', interaction.guild.id), ephemeral=True)
+    else:
+        await interaction.response.send_message(get_message('language_en', interaction.guild.id), ephemeral=True)
+
+
+@bot.tree.command(name="clairobscur", description="Là je suis OUAIIIIIIS...")
+async def clairobscur(interaction: discord.Interaction):
+    await interaction.response.send_message("Là je suis OUAIIIIIIS")
+    
+    await asyncio.sleep(1)
+    await interaction.followup.send("mais parfois je suis BOUUUUUUH")
+    
+    await asyncio.sleep(1.5)
+    await interaction.followup.send("mais le OUAIIIIIIS")
+    
+    await asyncio.sleep(0.8)
+    await interaction.followup.send("contrebalance le BOUUUUUH")
+
 
 @bot.tree.command(name="itstartswith", description="IT STARTS WITH")
 async def itstartswith(interaction: discord.Interaction):
@@ -170,6 +269,9 @@ async def itstartswith(interaction: discord.Interaction):
     await asyncio.sleep(0.6)
     await interaction.followup.send("### ALL I KNOW")
 
+
+# --- GESTION DES EMOJIS ET STICKERS ---
+
 @bot.tree.command(name="streak", description="Affiche ta série de messages actuelle !")
 async def streak(interaction: discord.Interaction):
     cursor.execute("SELECT streak, best_streak FROM users WHERE user_id = ?", (interaction.user.id,))
@@ -177,9 +279,9 @@ async def streak(interaction: discord.Interaction):
     
     if data:
         curr, best = data
-        await interaction.response.send_message(f"🔥 Ta série actuelle : **{curr} jours** !\n🏆 Ton record : {best} jours.")
+        await interaction.response.send_message(get_message('streak_info', interaction.guild.id, curr=curr, best=best))
     else:
-        await interaction.response.send_message("Tu n'as pas encore de série. Parle un peu pour commencer ! ✨")
+        await interaction.response.send_message(get_message('no_streak', interaction.guild.id))
 
 
 # --- GESTION DES EMOJIS ET STICKERS ---
@@ -192,7 +294,7 @@ async def streak(interaction: discord.Interaction):
 async def addemoji(interaction: discord.Interaction, nom: str, image: str = None):
     # Vérifier les permissions
     if not interaction.user.guild_permissions.manage_guild:
-        await interaction.response.send_message("❌ Tu n'as pas la permission pour gérer les emojis.", ephemeral=True)
+        await interaction.response.send_message(get_message('no_emoji_perms', interaction.guild.id), ephemeral=True)
         return
     
     await interaction.response.defer(ephemeral=True)
@@ -226,7 +328,7 @@ async def addemoji(interaction: discord.Interaction, nom: str, image: str = None
     # Créer l'emoji
     try:
         emoji = await interaction.guild.create_custom_emoji(name=nom, image=image_data)
-        await interaction.followup.send(f"✨ Emoji {emoji} créé avec succès !", ephemeral=True)
+        await interaction.followup.send(get_message('emoji_created', interaction.guild.id, emoji=emoji), ephemeral=True)
     except ValueError as e:
         await interaction.followup.send(f"❌ Erreur image : {str(e)}", ephemeral=True)
     except discord.errors.InvalidArgument:
@@ -336,7 +438,7 @@ async def deleteemoji(interaction: discord.Interaction, emoji: str):
 async def addsticker(interaction: discord.Interaction, nom: str, emoji_tag: str, image: str):
     # Vérifier les permissions
     if not interaction.user.guild_permissions.manage_guild:
-        await interaction.response.send_message("❌ Tu n'as pas la permission pour gérer les stickers.", ephemeral=True)
+        await interaction.response.send_message(get_message('no_sticker_perms', interaction.guild.id), ephemeral=True)
         return
     
     await interaction.response.defer(ephemeral=True)
@@ -374,7 +476,7 @@ async def addsticker(interaction: discord.Interaction, nom: str, emoji_tag: str,
             emoji=emoji_tag,
             file=discord.File(fp=__import__('io').BytesIO(image_data), filename="sticker.png")
         )
-        await interaction.followup.send(f"✨ Sticker **{nom}** créé avec succès !", ephemeral=True)
+        await interaction.followup.send(get_message('sticker_created', interaction.guild.id, name=nom), ephemeral=True)
     except ValueError as e:
         await interaction.followup.send(f"❌ Erreur image : {str(e)}", ephemeral=True)
     except discord.errors.InvalidArgument as e:
