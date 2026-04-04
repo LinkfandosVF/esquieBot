@@ -239,7 +239,7 @@ async def addemoji(interaction: discord.Interaction, nom: str, image: str = None
 
 @bot.tree.command(name="renameemoji", description="Renommer un emoji personnalisé")
 @app_commands.describe(
-    emoji="L'emoji à renommer",
+    emoji="L'emoji à renommer (ex: :emoji:)",
     nouveau_nom="Le nouveau nom"
 )
 async def renameemoji(interaction: discord.Interaction, emoji: str, nouveau_nom: str):
@@ -250,23 +250,33 @@ async def renameemoji(interaction: discord.Interaction, emoji: str, nouveau_nom:
     
     await interaction.response.defer(ephemeral=True)
     
-    # Parser l'emoji
-    try:
-        emoji_obj = await commands.EmojiConverter().convert(interaction, emoji)
-    except commands.BadArgument:
-        await interaction.followup.send("❌ Cet emoji n'existe pas ou n'est pas valide.", ephemeral=True)
-        return
+    # Parser l'emoji (format: <:name:id> ou :name:)
+    emoji_obj = None
     
-    # Vérifier que l'emoji appartient au serveur
-    if emoji_obj.guild.id != interaction.guild.id:
-        await interaction.followup.send("❌ Cet emoji n'appartient pas à ce serveur.", ephemeral=True)
+    # Essayer de parser depuis le format Discord
+    if emoji.startswith('<:') and emoji.endswith('>'):
+        emoji_id = int(emoji.split(':')[2].rstrip('>'))
+        emoji_obj = discord.utils.get(interaction.guild.emojis, id=emoji_id)
+    elif emoji.startswith(':') and emoji.endswith(':'):
+        emoji_name = emoji[1:-1]
+        emoji_obj = discord.utils.get(interaction.guild.emojis, name=emoji_name)
+    else:
+        # Essayer comme simple ID
+        try:
+            emoji_id = int(emoji)
+            emoji_obj = discord.utils.get(interaction.guild.emojis, id=emoji_id)
+        except ValueError:
+            pass
+    
+    if not emoji_obj:
+        await interaction.followup.send("❌ Cet emoji n'existe pas ou n'appartient pas à ce serveur.", ephemeral=True)
         return
     
     # Renommer
     try:
         await emoji_obj.edit(name=nouveau_nom)
         await interaction.followup.send(f"✨ L'emoji a été renommé en **{nouveau_nom}** !", ephemeral=True)
-    except discord.InvalidArgument:
+    except discord.errors.InvalidArgument:
         await interaction.followup.send("❌ Le nouveau nom doit être entre 2 et 32 caractères.", ephemeral=True)
     except discord.Forbidden:
         await interaction.followup.send("❌ Je n'ai pas la permission pour modifier cet emoji.", ephemeral=True)
@@ -275,7 +285,7 @@ async def renameemoji(interaction: discord.Interaction, emoji: str, nouveau_nom:
 
 
 @bot.tree.command(name="deleteemoji", description="Supprimer un emoji personnalisé")
-@app_commands.describe(emoji="L'emoji à supprimer")
+@app_commands.describe(emoji="L'emoji à supprimer (ex: :emoji:)")
 async def deleteemoji(interaction: discord.Interaction, emoji: str):
     # Vérifier les permissions
     if not interaction.user.guild_permissions.manage_guild:
@@ -284,16 +294,26 @@ async def deleteemoji(interaction: discord.Interaction, emoji: str):
     
     await interaction.response.defer(ephemeral=True)
     
-    # Parser l'emoji
-    try:
-        emoji_obj = await commands.EmojiConverter().convert(interaction, emoji)
-    except commands.BadArgument:
-        await interaction.followup.send("❌ Cet emoji n'existe pas ou n'est pas valide.", ephemeral=True)
-        return
+    # Parser l'emoji (format: <:name:id> ou :name:)
+    emoji_obj = None
     
-    # Vérifier que l'emoji appartient au serveur
-    if emoji_obj.guild.id != interaction.guild.id:
-        await interaction.followup.send("❌ Cet emoji n'appartient pas à ce serveur.", ephemeral=True)
+    # Essayer de parser depuis le format Discord
+    if emoji.startswith('<:') and emoji.endswith('>'):
+        emoji_id = int(emoji.split(':')[2].rstrip('>'))
+        emoji_obj = discord.utils.get(interaction.guild.emojis, id=emoji_id)
+    elif emoji.startswith(':') and emoji.endswith(':'):
+        emoji_name = emoji[1:-1]
+        emoji_obj = discord.utils.get(interaction.guild.emojis, name=emoji_name)
+    else:
+        # Essayer comme simple ID
+        try:
+            emoji_id = int(emoji)
+            emoji_obj = discord.utils.get(interaction.guild.emojis, id=emoji_id)
+        except ValueError:
+            pass
+    
+    if not emoji_obj:
+        await interaction.followup.send("❌ Cet emoji n'existe pas ou n'appartient pas à ce serveur.", ephemeral=True)
         return
     
     # Supprimer
